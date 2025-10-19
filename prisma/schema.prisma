@@ -1,0 +1,117 @@
+// Schema de Nómina - Microservicio
+// Este microservicio maneja nóminas, pagos y cuotas
+// Los trabajadores son usuarios con rol "trabajador" en users-ms
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Nómina de trabajadores
+// Se relaciona con User de users-ms mediante userId
+model Nomina {
+  id           String   @id @default(uuid())
+  userId       String   // Referencia al User con rol "trabajador"
+  cantidad     Float    // Sueldo base
+  extra        Float    @default(0) // Horas extra, bonos, etc.
+  descripcion  String?  // Descripción de la nómina
+  periodo      String   // Ejemplo: "2025-01" para enero 2025
+  anio         Int      // Año de la nómina
+  mes          Int      // Mes de la nómina (1-12)
+  isUser       String   // ID del admin que creó la nómina
+  fecha        DateTime @default(now())
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  pagos        Pago[]
+
+  @@unique([userId, anio, mes]) // Una nómina por trabajador por mes
+  @@index([userId])
+  @@index([anio, mes])
+}
+
+// Pagos de nómina
+model Pago {
+  id            String    @id @default(uuid())
+  nominaId      String
+  nomina        Nomina    @relation(fields: [nominaId], references: [id], onDelete: Cascade)
+  monto         Float     // Monto pagado
+  metodoPago    String    @default("TRANSFERENCIA") // TRANSFERENCIA, EFECTIVO, CHEQUE
+  estado        String    @default("PENDIENTE") // PENDIENTE, COMPLETADO, FALLIDO
+  referencia    String?   // Número de referencia del pago
+  comprobante   String?   // URL del comprobante de pago
+  notas         String?   // Notas adicionales
+  isUser        String    // ID del admin que registró el pago
+  fecha         DateTime  @default(now())
+  fechaPago     DateTime? // Fecha en que se completó el pago
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([nominaId])
+  @@index([estado])
+}
+
+// Resumen mensual de pagos por trabajador
+model PagoMensualEmpleado {
+  id           String    @id @default(uuid())
+  userId       String    // Referencia al User con rol "trabajador"
+  anio         Int       // Año del pago
+  mes          Int       // Mes del pago (1-12)
+  montoTotal   Float     // Monto total pagado en el mes
+  montoPagado  Float     @default(0) // Monto efectivamente pagado
+  montoSaldo   Float     @default(0) // Saldo pendiente
+  estado       String    @default("PENDIENTE") // PENDIENTE, PAGADO_PARCIAL, COMPLETADO
+  referencia   String?   // Número de referencia
+  isUser       String    // Usuario que cerró el mes
+  fechaPago    DateTime  @default(now())
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  
+  @@unique([userId, anio, mes]) // Solo un registro por empleado por mes
+  @@index([userId])
+  @@index([anio, mes])
+}
+
+// Cuotas mensuales de residentes
+model CuotaMensualResidente {
+  id                      String    @id @default(uuid())
+  userId                  String    // ID del usuario residente
+  anio                    Int       // Año de la cuota
+  mes                     Int       // Mes de la cuota (1-12)
+  monto                   Float     @default(100.0) // Cuota base
+  montoMorosidad          Float     @default(0.0) // Recargo por morosidad
+  montoTotal              Float     // Monto total a pagar
+  estado                  String    @default("PENDIENTE") // PENDIENTE, PAGADO, VENCIDO, MOROSO
+  fechaVencimiento        DateTime  // Fecha límite de pago
+  fechaVencimientoGracia  DateTime? // Fecha con período de gracia
+  fechaPago               DateTime? // Fecha de pago
+  diasMorosidad           Int       @default(0) // Días de retraso
+  porcentajeMorosidad     Float     @default(10.0) // Porcentaje de recargo
+  metodoPago              String?   // Método de pago
+  referencia              String?   // Referencia del pago
+  stripeSessionId         String?   // ID de sesión de Stripe
+  comprobante             String?   // URL del comprobante
+  notas                   String?   // Notas adicionales
+  isUser                  String?   // Usuario que registró el pago
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+  
+  @@unique([userId, anio, mes]) // Solo una cuota por residente por mes
+  @@index([userId])
+  @@index([anio, mes])
+  @@index([estado])
+}
+
+// Configuración de nómina
+model ConfiguracionNomina {
+  id                      String    @id @default(uuid())
+  clave                   String    @unique // Ej: "dia_corte", "porcentaje_morosidad"
+  valor                   String    // Valor de la configuración
+  tipo                    String    // STRING, NUMBER, BOOLEAN, DATE
+  descripcion             String?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+}
